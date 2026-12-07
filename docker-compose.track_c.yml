@@ -34,8 +34,8 @@ services:
       - PROXY_HOST=0.0.0.0
       - PROXY_PORT=8080
       - ALLOWED_EGRESS_PORTS=80,443
-      - INTERNAL_IF=eth0
-      - EXTERNAL_IF=eth1
+      - INTERNAL_IF=auto
+      - EXTERNAL_IF=auto
     networks:
       proxy_external:
       browser_internal:

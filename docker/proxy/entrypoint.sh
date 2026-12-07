@@ -83,6 +83,33 @@ if [ -n "${INTERNAL_IF}" ] || [ -n "${EXTERNAL_IF}" ]; then
         fatal "Incomplete interface configuration: both INTERNAL_IF and EXTERNAL_IF must be explicitly specified."
     fi
 
+    if [ "${INTERNAL_IF}" = "auto" ] || [ "${EXTERNAL_IF}" = "auto" ]; then
+        if [ "${INTERNAL_IF}" != "auto" ] || [ "${EXTERNAL_IF}" != "auto" ]; then
+            fatal "Both INTERNAL_IF and EXTERNAL_IF must be 'auto' when using auto-detection (got INTERNAL_IF='${INTERNAL_IF}', EXTERNAL_IF='${EXTERNAL_IF}')."
+        fi
+        if [ ! -f "${PROC_NET_ROUTE}" ]; then
+            fatal "Routing table '${PROC_NET_ROUTE}' not found; cannot auto-detect interfaces."
+        fi
+
+        # Collect all unique non-loopback routed interfaces
+        ALL_IFS=$(awk 'NR > 1 && $1 != "lo" { seen[$1]=1 } END { for (i in seen) print i }' "${PROC_NET_ROUTE}" | sort)
+        IF_COUNT=$(printf '%s\n' "${ALL_IFS}" | awk 'NF { c++ } END { print c+0 }')
+        if [ "${IF_COUNT}" -ne 2 ]; then
+            fatal "Auto-detection requires exactly 2 active non-loopback interfaces in ${PROC_NET_ROUTE}, found ${IF_COUNT}."
+        fi
+
+        # Interface holding destination 00000000 (default gateway) is EXTERNAL_IF
+        DEFAULT_IFS=$(awk 'NR > 1 && $1 != "lo" && $2 == "00000000" { seen[$1]=1 } END { for (i in seen) print i }' "${PROC_NET_ROUTE}" | sort)
+        DEFAULT_COUNT=$(printf '%s\n' "${DEFAULT_IFS}" | awk 'NF { c++ } END { print c+0 }')
+        if [ "${DEFAULT_COUNT}" -ne 1 ]; then
+            fatal "Auto-detection requires exactly 1 interface with default route 00000000, found ${DEFAULT_COUNT}."
+        fi
+
+        EXTERNAL_IF="${DEFAULT_IFS}"
+        INTERNAL_IF=$(printf '%s\n' "${ALL_IFS}" | awk -v ext="${EXTERNAL_IF}" 'NF && $1 != ext { print $1; exit }')
+        log "Auto-detected topology: INTERNAL_IF=${INTERNAL_IF}, EXTERNAL_IF=${EXTERNAL_IF}"
+    fi  
+
     if [ "${INTERNAL_IF}" = "${EXTERNAL_IF}" ]; then
         fatal "INTERNAL_IF and EXTERNAL_IF cannot be the same interface (${INTERNAL_IF})."
     fi
