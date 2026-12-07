@@ -19,6 +19,7 @@ Security Guarantees:
 """
 
 import argparse
+import base64
 import json
 import logging
 import os
@@ -144,6 +145,98 @@ def run_sandbox_diagnosis(disable_sandbox: bool = False) -> Dict[str, Any]:
 
     return result
 
+def extract_dom_signals(page: Page) -> Dict[str, Any]:
+    """
+    Safely inspect rendered DOM inside the isolated browser and return
+    bounded counts/booleans only (never raw HTML).
+    """
+    default_signals: Dict[str, Any] = {
+        "has_auth_inputs": False,
+        "has_payment_forms": False,
+        "password_input_count": 0,
+        "text_input_count": 0,
+        "form_count": 0,
+        "form_actions_external": 0,
+        "iframe_count": 0,
+        "iframe_cross_origin": 0,
+        "has_autocomplete_off": False,
+        "meta_refresh_detected": False,
+        "script_tag_count": 0,
+        "external_script_count": 0,
+        "visible_text_length": 0,
+    }
+    js_probe = """() => {
+        const pageHost = window.location.hostname;
+        const isExternal = (rawUrl) => {
+            if (!rawUrl) return false;
+            try {
+                const u = new URL(rawUrl, window.location.href);
+                if (u.protocol !== "http:" && u.protocol !== "https:") return false;
+                return u.hostname !== pageHost;
+            } catch (e) {
+                return false;
+            }
+        };
+
+        const pwInputs = document.querySelectorAll('input[type="password"]');
+        const textInputs = document.querySelectorAll('input[type="text"], input[type="email"], input[type="tel"]');
+        const allInputs = Array.from(document.querySelectorAll('input'));
+        const forms = Array.from(document.querySelectorAll('form'));
+        const iframes = Array.from(document.querySelectorAll('iframe'));
+        const scripts = Array.from(document.querySelectorAll('script'));
+
+        const paymentRegex = /\\b(card[-_ ]?number|cc[-_ ]?(num|number|csc|cvv|exp)|cvv|cvc|upi[-_ ]?id|vpa)\\b/i;
+        const hasPaymentInput = allInputs.some((el) => {
+            const ac = (el.getAttribute('autocomplete') || '').toLowerCase();
+            if (ac.startsWith('cc-')) return true;
+            const meta = [el.name, el.id, el.placeholder, el.getAttribute('aria-label')].filter(Boolean).join(' ');
+            return paymentRegex.test(meta);
+        });
+
+        const formActionsExternal = forms.filter((f) => {
+            const act = f.getAttribute('action');
+            return act ? isExternal(act) : false;
+        }).length;
+
+        const iframeCrossOrigin = iframes.filter((fr) => {
+            const src = fr.getAttribute('src');
+            return src ? isExternal(src) : false;
+        }).length;
+
+        const externalScripts = scripts.filter((s) => {
+            const src = s.getAttribute('src');
+            return src ? isExternal(src) : false;
+        }).length;
+
+        const hasAutocompleteOff = forms.some((f) => (f.getAttribute('autocomplete') || '').toLowerCase() === 'off')
+            || Array.from(pwInputs).some((p) => (p.getAttribute('autocomplete') || '').toLowerCase() === 'off');
+
+        const metaRefresh = document.querySelector('meta[http-equiv="refresh" i]') !== null;
+        const visibleTextLen = ((document.body && document.body.innerText) || '').trim().length;
+
+        return {
+            has_auth_inputs: pwInputs.length > 0,
+            has_payment_forms: hasPaymentInput,
+            password_input_count: pwInputs.length,
+            text_input_count: textInputs.length,
+            form_count: forms.length,
+            form_actions_external: formActionsExternal,
+            iframe_count: iframes.length,
+            iframe_cross_origin: iframeCrossOrigin,
+            has_autocomplete_off: hasAutocompleteOff,
+            meta_refresh_detected: metaRefresh,
+            script_tag_count: scripts.length,
+            external_script_count: externalScripts,
+            visible_text_length: visibleTextLen,
+        };
+    }"""
+    try:
+        data = page.evaluate(js_probe)
+        if isinstance(data, dict):
+            return {**default_signals, **data}
+    except Exception as exc:
+        logger.warning("DOM signal extraction failed: %s", exc)
+    return default_signals
 
 def execute_scan(
     url: str,
@@ -152,6 +245,7 @@ def execute_scan(
     timeout_sec: int = 30,
     disable_sandbox: bool = False,
     screenshot_path: Optional[str] = None,
+    include_screenshot: bool = False,
 ) -> Dict[str, Any]:
     """
     Perform a scan navigation against a target URL using hardened Chromium.
@@ -181,6 +275,8 @@ def execute_scan(
         "error_type": None,
         "console_messages": [],
         "timing_ms": 0,
+        "dom_signals": {},
+        "screenshot_base64": None,
     }
 
     start_time = time.time()
@@ -208,13 +304,18 @@ def execute_scan(
             )
             context = browser.new_context(
                 ignore_https_errors=False,  # Enforce strict TLS validation
+                viewport={"width": 1280, "height": 720}
             )
             page = context.new_page()
 
-            page.on("console", lambda msg: result["console_messages"].append({
-                "type": msg.type,
-                "text": msg.text,
-            }))
+            def _on_console(msg):
+                if len(result["console_messages"]) < 50:
+                    result["console_messages"].append({
+                        "type": msg.type,
+                        "text": (msg.text or "")[:500],
+                    })
+
+            page.on("console", _on_console)
 
             response = page.goto(
                 url,
@@ -229,6 +330,14 @@ def execute_scan(
                 result["final_url"] = page.url
 
             result["title"] = page.title()
+            result["dom_signals"] = extract_dom_signals(page)
+            if include_screenshot:
+                png_bytes = page.screenshot(full_page=False)
+                b64_str = base64.b64encode(png_bytes).decode("ascii")
+                if len(b64_str) <= 524288:
+                    result["screenshot_base64"] = b64_str
+                else:
+                    logger.warning("Screenshot exceeded 512KB base64 limit (%d bytes); omitted.", len(b64_str))
             result["success"] = True
 
             if screenshot_path:
@@ -265,6 +374,7 @@ def main() -> int:
     parser.add_argument("--diagnose-sandbox", action="store_true", help="Run standalone sandbox diagnosis probe and exit")
     parser.add_argument("--screenshot", default=None, help="Path to save page screenshot")
     parser.add_argument("--format", choices=["json", "text"], default="json", help="Output format")
+    parser.add_argument("--include-screenshot", action="store_true", help="Include bounded base64 PNG screenshot in JSON output")
 
     args = parser.parse_args()
 
@@ -292,6 +402,7 @@ def main() -> int:
         timeout_sec=args.timeout,
         disable_sandbox=args.no_sandbox,
         screenshot_path=args.screenshot,
+        include_screenshot=args.include_screenshot,
     )
 
     if args.format == "json":
