@@ -29,8 +29,12 @@ TEMPLATES_EN = {
     "ssl_invalid": "• The destination website has an invalid or expired SSL certificate, exposing you to connection tampering.",
     
     # Sandbox signals
-    "sandbox_dom": "• Automated sandbox analysis detected input fields requesting passwords or payment details on the landing page.",
-    "sandbox_timeout": "• The destination website failed to load or attempted to block automated inspection (hostile timeout penalty applied).",
+    "sandbox_dom": "• Automated sandbox analysis detected suspicious input fields requesting passwords or payment details on the landing page.",
+    "sandbox_external_form": "• The landing page contains a form that submits entered data to a different external domain.",
+    "sandbox_cross_redirect": "• The link silently redirected to a different destination domain during browser inspection.",
+    "sandbox_blocked": "• Sandbox security controls blocked the destination URL because it targeted a restricted or unsafe network address.",
+    "sandbox_timeout": "• The destination website failed to load in time or stalled automated sandbox inspection.",
+    "sandbox_unavailable": "• Live browser sandbox verification could not complete; treat unverified links with caution.",
 
     # Outro
     "recommendation_Safe": "ScamShield Recommendation: The message appears safe, but always verify details before acting on unscheduled alerts.",
@@ -64,8 +68,12 @@ TEMPLATES_HI = {
     "ssl_invalid": "• वेबसाइट का एसएसएल सर्टिफिकेट अमान्य या समाप्त हो चुका है, जो आपके कनेक्शन को जोखिम में डालता है।",
     
     # Sandbox signals
-    "sandbox_dom": "• सैंडबॉक्स स्कैन ने लैंडिंग पृष्ठ पर पासवर्ड या भुगतान इनपुट का पता लगाया है।",
-    "sandbox_timeout": "• लैंडिंग पृष्ठ लोड होने में विफल रहा या स्वचालित निरीक्षण को अवरुद्ध करने का प्रयास किया (समय सीमा जुर्माना लागू)।",
+    "sandbox_dom": "• सैंडबॉक्स जांच में लैंडिंग पृष्ठ पर पासवर्ड या भुगतान विवरण मांगने वाले संदिग्ध इनपुट पाए गए।",
+    "sandbox_external_form": "• लैंडिंग पृष्ठ में एक ऐसा फ़ॉर्म है जो दर्ज किया गया डेटा किसी अन्य बाहरी डोमेन पर भेजता है।",
+    "sandbox_cross_redirect": "• ब्राउज़र जांच के दौरान यह लिंक किसी अन्य गंतव्य डोमेन पर रीडायरेक्ट हो गया।",
+    "sandbox_blocked": "• सैंडबॉक्स सुरक्षा नियंत्रणों ने गंतव्य यूआरएल (URL) को ब्लॉक कर दिया क्योंकि यह एक प्रतिबंधित या असुरक्षित नेटवर्क पते को लक्षित कर रहा था।",
+    "sandbox_timeout": "• गंतव्य वेबसाइट समय पर लोड होने में विफल रही या स्वचालित जांच में देरी की।",
+    "sandbox_unavailable": "• लाइव सैंडबॉक्स ब्राउज़र जांच पूरी नहीं हो सकी; असत्यापित लिंक के साथ सावधानी बरतें।",
 
     # Outro
     "recommendation_Safe": "स्कैमशील्ड की सिफारिश: संदेश सुरक्षित प्रतीत होता है, लेकिन किसी भी संदिग्ध चेतावनी पर कार्रवाई करने से पहले हमेशा विवरणों को सत्यापित करें।",
@@ -146,14 +154,32 @@ class ExplanationEngine:
             
         # 5. Sandbox Indicators (Track C)
         sandbox_status = track_c.get("sandbox_status", "skipped")
-        if sandbox_status == "hostile_timeout":
+        scores_summary = pipeline_result.get("scores_summary", {})
+        sandbox_score = scores_summary.get("sandbox_score")
+
+        if sandbox_status == "blocked":
+            bullets_en.append(TEMPLATES_EN["sandbox_blocked"])
+            bullets_hi.append(TEMPLATES_HI["sandbox_blocked"])
+        elif sandbox_status in ("timeout", "hostile_timeout"):
             bullets_en.append(TEMPLATES_EN["sandbox_timeout"])
             bullets_hi.append(TEMPLATES_HI["sandbox_timeout"])
+        elif sandbox_status in ("unavailable", "error", "failed") or (
+            sandbox_status == "skipped" and scores_summary.get("incomplete_evidence")
+        ):
+            bullets_en.append(TEMPLATES_EN["sandbox_unavailable"])
+            bullets_hi.append(TEMPLATES_HI["sandbox_unavailable"])
         elif sandbox_status == "completed":
             dom_signals = track_c.get("dom_signals", {})
-            if dom_signals.get("has_auth_inputs") or dom_signals.get("has_payment_forms"):
+            has_sensitive_inputs = dom_signals.get("has_auth_inputs") or dom_signals.get("has_payment_forms")
+            if has_sensitive_inputs and (sandbox_score is None or sandbox_score >= 30):
                 bullets_en.append(TEMPLATES_EN["sandbox_dom"])
                 bullets_hi.append(TEMPLATES_HI["sandbox_dom"])
+            if int(dom_signals.get("form_actions_external", 0) or 0) > 0:
+                bullets_en.append(TEMPLATES_EN["sandbox_external_form"])
+                bullets_hi.append(TEMPLATES_HI["sandbox_external_form"])
+            if dom_signals.get("redirected_cross_domain"):
+                bullets_en.append(TEMPLATES_EN["sandbox_cross_redirect"])
+                bullets_hi.append(TEMPLATES_HI["sandbox_cross_redirect"])
 
         # Translate Category names for intro
         cat_map_hi = {
