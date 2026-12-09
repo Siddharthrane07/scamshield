@@ -1,6 +1,7 @@
 from functools import lru_cache
 from urllib.parse import quote_plus
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from typing import Optional
 
 
 class Settings(BaseSettings):
@@ -17,11 +18,22 @@ class Settings(BaseSettings):
     VIRUSTOTAL_API_KEY: str
     WHOISXML_API_KEY: str
 
-    AWS_REGION: str
-    AWS_CLUSTER_NAME: str
+    AWS_REGION: Optional[str] = None
+    AWS_CLUSTER_NAME: Optional[str] = None
 
-    SANDBOX_TIMEOUT_SECONDS: int
-    CACHE_TTL_HOURS: int
+    SANDBOX_TIMEOUT_SECONDS: int = 30
+    CACHE_TTL_HOURS: int = 24
+
+    # Track C Local Docker Sandbox (Zero-AWS)
+    TRACK_C_DOCKER_IMAGE: str = "scamshield-browser-test:latest"
+    TRACK_C_DOCKER_NETWORK: str = "scamshield_browser_internal"
+    TRACK_C_PROXY_SERVER: str = "http://proxy:8080"
+    TRACK_C_MAX_CONCURRENT_SCANS: int = 3
+    TRACK_C_MAX_URLS_PER_SCAN: int = 3
+    TRACK_C_SCREENSHOT_ENABLED: bool = False
+    TRACK_C_CONTAINER_CPUS: str = "2.0"
+    TRACK_C_CONTAINER_MEMORY: str = "2g"
+    TRACK_C_CONTAINER_PIDS_LIMIT: int = 256
 
     @property
     def postgres_url(self) -> str:
