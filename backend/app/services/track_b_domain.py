@@ -4,7 +4,12 @@ import ipaddress
 import re
 import socket
 import ssl
+try:
+    import certifi
+except ImportError:
+    certifi = None
 import httpx
+
 import asyncio
 from typing import List, Dict, Any, Optional, Tuple
 from app.core.config import get_settings
@@ -307,6 +312,8 @@ class TrackBDomainIntel:
             }
 
         context = ssl.create_default_context()
+        cafile = certifi.where() if certifi is not None else None
+        context = ssl.create_default_context(cafile=cafile)
         conn = context.wrap_socket(socket.socket(socket.AF_INET), server_hostname=domain)
         conn.settimeout(3.0)
         

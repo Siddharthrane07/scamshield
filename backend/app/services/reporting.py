@@ -1,3 +1,4 @@
+import datetime
 import logging
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.db_models import ScanRecord
@@ -25,6 +26,7 @@ class ReportingService:
         """
         # Calculate text hash for cache identification in subsequent requests
         text_hash = CacheService.calculate_hash(extracted_text)
+        now_utc = datetime.datetime.utcnow()
         
         logger.info(f"Persisting scan record {scan_id} with hash {text_hash}...")
         
@@ -40,7 +42,8 @@ class ReportingService:
                 explanation_en=explanation_en,
                 explanation_hi=explanation_hi,
                 metadata_json=metadata_json,
-                screenshot_base64=screenshot_base64
+                screenshot_base64=screenshot_base64,
+                created_at=now_utc,
             )
             
             db.add(record)
@@ -51,9 +54,12 @@ class ReportingService:
             return record
         except Exception as e:
             # If persistence fails, log it but don't fail the whole user request
-            await db.rollback()
+            try:
+                await db.rollback()
+            except Exception:
+                pass
             logger.error(f"Failed to persist scan record {scan_id}: {e}")
-            # Return an unpersisted record so user still gets their scan results
+            # Return an unpersisted record with created_at set so ScanResponse still validates
             return ScanRecord(
                 scan_id=scan_id,
                 input_type=input_type,
@@ -65,7 +71,6 @@ class ReportingService:
                 explanation_en=explanation_en,
                 explanation_hi=explanation_hi,
                 metadata_json=metadata_json,
-                screenshot_base64=screenshot_base64
+                screenshot_base64=screenshot_base64,
+                created_at=now_utc,
             )
-patch = """
-"""
