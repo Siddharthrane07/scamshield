@@ -20,6 +20,12 @@ TEMPLATES_EN = {
     "upi_fraud": "• It requests or links to suspicious UPI payments or cash-request transfers.",
     "job_scams": "• It offers suspicious work-from-home or high-paying job opportunities with minimal requirements.",
     "delivery_scams": "• It mimics package tracking or delivery failure alerts to request payment or details.",
+    "bank_freeze": "• It falsely warns of an imminent bank account freeze or suspension to panic you into acting.",
+    "electricity_scam": "• It mimics an urgent electricity disconnection notice demanding immediate bill payment.",
+    "loan_scam": "• It promotes suspicious instant-loan approvals or advance-fee loan traps.",
+    "lottery_scam": "• It uses fake lottery, prize, or cash-reward claims to lure you into sharing details or paying fees.",
+    "traffic_challan": "• It impersonates a traffic e-Challan penalty alert to trick you into paying or opening a malicious link.",
+    "spam_telemarketing": "• It shows patterns of unsolicited promotional spam or suspicious telemarketing.",
     
     # Link intelligence signals
     "typosquatting": "• The link mimics the trusted brand '{brand}' but uses typosquatting (altered spelling) to deceive you.",
@@ -59,6 +65,12 @@ TEMPLATES_HI = {
     "upi_fraud": "• यह संदिग्ध यूपीआई (UPI) लेनदेन का अनुरोध या संचालन करता है।",
     "job_scams": "• यह संदिग्ध वर्क-फ्रॉम-होम या उच्च-कमाई वाले नकली नौकरी के अवसरों की पेशकश करता है।",
     "delivery_scams": "• यह व्यक्तिगत जानकारी प्राप्त करने के लिए कूरियर/पैकेज डिलीवरी समस्याओं की नकल करता है।",
+    "bank_freeze": "• यह आपको घबराने और तुरंत कार्रवाई करने के लिए बैंक खाता फ्रीज या बंद होने की झूठी चेतावनी देता है।",
+    "electricity_scam": "• यह तुरंत बिल भुगतान की मांग करने वाले नकली बिजली कनेक्शन काटने के नोटिस की नकल करता है।",
+    "loan_scam": "• यह संदिग्ध तुरंत-लोन या एडवांस-फीस वाले लोन जाल का प्रचार करता है।",
+    "lottery_scam": "• यह जानकारी चुराने या पैसे ऐंठने के लिए नकली लॉटरी, इनाम या नकद पुरस्कार का लालच देता है।",
+    "traffic_challan": "• यह पैसे ऐंठने या खतरनाक लिंक खुलवाने के लिए ट्रैफिक ई-चालान (e-Challan) जुर्माने का रूप धारण करता है।",
+    "spam_telemarketing": "• इसमें अवांछित प्रचार स्पैम या संदिग्ध टेलीमार्केटिंग के संकेत दिखाई देते हैं।",
     
     # Link intelligence signals
     "typosquatting": "• यह लिंक एक विश्वसनीय ब्रांड '{brand}' की नकल करता है लेकिन आपको धोखा देने के लिए बदली हुई स्पेलिंग का उपयोग करता है।",
@@ -79,6 +91,20 @@ TEMPLATES_HI = {
     "recommendation_Safe": "स्कैमशील्ड की सिफारिश: संदेश सुरक्षित प्रतीत होता है, लेकिन किसी भी संदिग्ध चेतावनी पर कार्रवाई करने से पहले हमेशा विवरणों को सत्यापित करें।",
     "recommendation_Suspicious": "स्कैमशील्ड की सिफारिश: सावधानी बरतें। लिंक पर क्लिक न करें या विवरण साझा न करें। आधिकारिक चैनलों के माध्यम से प्रेषक की पहचान सत्यापित करें।",
     "recommendation_High Risk": "स्कैमशील्ड की सिफारिश: किसी भी लिंक पर क्लिक न करें, ओटीपी (OTP) साझा न करें और प्रेषक को तुरंत ब्लॉक करें। यह एक पुष्टि खतरा है।"
+}
+
+INTENT_TEMPLATE_MAP = {
+    "Bank Account Freeze": "bank_freeze",
+    "Courier Scam": "delivery_scams",
+    "Electricity Disconnection": "electricity_scam",
+    "Fake KYC": "fake_kyc",
+    "General Spam / Telemarketing": "spam_telemarketing",
+    "Loan Scam": "loan_scam",
+    "Lottery / Prize": "lottery_scam",
+    "OTP / Credential Theft": "otp_theft",
+    "Telegram Job": "job_scams",
+    "Traffic e-Challan": "traffic_challan",
+    "UPI Fraud": "upi_fraud",
 }
 
 class ExplanationEngine:
@@ -112,10 +138,11 @@ class ExplanationEngine:
         # 2. Scam Intent Indicators (ML Head 2)
         intent_data = track_d.get("scam_intent", {})
         detected_intent = intent_data.get("detected_intent", "legitimate")
-        if detected_intent != "legitimate":
-            if detected_intent in TEMPLATES_EN:
-                bullets_en.append(TEMPLATES_EN[detected_intent])
-                bullets_hi.append(TEMPLATES_HI[detected_intent])
+        if detected_intent not in ("legitimate", "Legitimate / Benign", None, ""):
+            template_key = INTENT_TEMPLATE_MAP.get(detected_intent, detected_intent)
+            if template_key in TEMPLATES_EN:
+                bullets_en.append(TEMPLATES_EN[template_key])
+                bullets_hi.append(TEMPLATES_HI[template_key])
                 
         # 3. URL/Typosquatting Indicators (Track A)
         urls_analyzed = track_a.get("urls_analyzed", [])
